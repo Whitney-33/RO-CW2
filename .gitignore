@@ -1,0 +1,13 @@
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Generated evaluation CSV logs (keep results/ folder via .gitkeep)
+results/*.csv
+
+# Local Webots viewport/UI cache
+worlds/.*.wbproj
