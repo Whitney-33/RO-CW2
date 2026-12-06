@@ -10,7 +10,7 @@ COLLISION_THRESHOLD = 1000.0    # Proximity value indicating wall collision
 BLACK_MARKER_THRESHOLD = 550.0  # Ground value threshold (white ~850, black ~300)
 
 # 3. Reward zone bounds (Webots NUE coordinates: horizontal plane is X-Z)
-REWARD_Z_MAX = -0.24            # Upper corridor Z boundary
+REWARD_Z_MAX = -0.10            # Upper corridor Z boundary
 REWARD_A_X_MAX = -0.30          # Left reward zone (T-Maze A: x <= -0.30)
 REWARD_B_X_MIN = 0.30           # Right reward zone (T-Maze B: x >= 0.30)
 
