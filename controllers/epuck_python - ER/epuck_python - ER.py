@@ -1,271 +1,141 @@
-from controller import Robot, Receiver, Emitter
-import sys,struct,math
+"""Evolved (ER) e-puck controller for the memory-dependent T-maze (Task 2).
+
+The robot side of the Lab 4 supervisor/robot pair.  Every control step it
+    1. reads the 3 ground sensors and 8 proximity sensors,
+    2. passes them through eval_logger.apply_sensor_noise (shared Task 4 perturbation),
+    3. encodes them and updates the Elman recurrent network (elman_network.py),
+    4. converts the two network outputs into wheel speeds bounded by
+       config.MAX_WHEEL_SPEED (eval_logger.clamp_wheel_speeds),
+    5. sends one telemetry packet to the supervisor.
+
+The genotype (network weights) and the start/stop of every trial come from the
+supervisor ("supervisorGA - ER") over the Emitter/Receiver pair.  The robot
+never receives its position: the supervisor uses the true position only to
+score fitness and to log trajectories.  No GPS node is used.
+
+Message protocol (space separated text):
+    supervisor -> robot  "T <trial_id> <noise_seed> <lesion 0|1> <gene_0> ... <gene_n>"  start a trial
+                         "X"                                                         stop, wheels to 0
+    robot -> supervisor  "H <genome_length> <n_hidden>"                              while idle
+                         "S <trial_id> <step> <time_ms> <gs0..gs2> <ps0..ps7> <v_l> <v_r>
+                            <compute_us> <h_0..h_k>"                                  every trial step
+
+Credits: structure adapted from the F20/21RO Lab 4 "epuck_python" controller.
+Drafted with the help of a generative AI coding assistant; reviewed and tested
+by the group.
+"""
+
+import os
+import sys
+import time
+
 import numpy as np
-import mlp as ntw
+from controller import Robot
 
-class Controller:
-    def __init__(self, robot):        
-        # Robot Parameters
-        # Please, do not change these parameters
+# Make config.py and eval_logger.py (project root) importable with a relative path.
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+import config  # noqa: E402
+from eval_logger import apply_sensor_noise, clamp_wheel_speeds  # noqa: E402
+from elman_network import ElmanNetwork, encode_inputs  # noqa: E402
+
+HELLO_PERIOD_STEPS = 10   # how often an idle robot announces its genome length
+
+
+class EvolvedController:
+    """Runs the evolved recurrent network in a closed sensorimotor loop."""
+
+    def __init__(self, robot):
         self.robot = robot
-        self.time_step = 32 # ms
-        self.max_speed = 1  # m/s
- 
-        # MLP Parameters and Variables 
-          
-        ###########
-        ### DEFINE below the architecture of your MLP network:
-         
-        ### Add the number of neurons for input layer, hidden layer and output layer.
-        ### The number of neurons should be in between of 1 to 20.
-        ### Number of hidden layers should be one or two.
-        
-        self.number_input_layer = 11
-        # Example with one hidden layers: self.number_hidden_layer = [5]
-        # Example with two hidden layers: self.number_hidden_layer = [7,5]
-        self.number_hidden_layer = [?] OR [?,?]
-        self.number_output_layer = ?
-        
-        # Create a list with the number of neurons per layer
-        self.number_neuros_per_layer = []
-        self.number_neuros_per_layer.append(self.number_input_layer)
-        self.number_neuros_per_layer.extend(self.number_hidden_layer)
-        self.number_neuros_per_layer.append(self.number_output_layer)
-        
-        # Initialize the network
-        self.network = ntw.MLP(self.number_neuros_per_layer)
-        self.inputs = []
-        
-        # Calculate the number of weights of your MLP
-        self.number_weights = 0
-        for n in range(1,len(self.number_neuros_per_layer)):
-            if(n == 1):
-                # Input + bias
-                self.number_weights += (self.number_neuros_per_layer[n-1]+1)*self.number_neuros_per_layer[n]
-            else:
-                self.number_weights += self.number_neuros_per_layer[n-1]*self.number_neuros_per_layer[n]
+        self.time_step = config.TIME_STEP
 
-        # Enable Motors
-        self.left_motor = self.robot.getDevice('left wheel motor')
-        self.right_motor = self.robot.getDevice('right wheel motor')
-        self.left_motor.setPosition(float('inf'))
-        self.right_motor.setPosition(float('inf'))
+        self.ground_sensors = [robot.getDevice(f"gs{i}") for i in range(3)]
+        self.proximity_sensors = [robot.getDevice(f"ps{i}") for i in range(8)]
+        for sensor in self.ground_sensors + self.proximity_sensors:
+            sensor.enable(self.time_step)
+
+        self.left_motor = robot.getDevice("left wheel motor")
+        self.right_motor = robot.getDevice("right wheel motor")
+        for motor in (self.left_motor, self.right_motor):
+            motor.setPosition(float("inf"))
+            motor.setVelocity(0.0)
+
+        self.emitter = robot.getDevice("emitter")
+        self.receiver = robot.getDevice("receiver")
+        self.receiver.enable(self.time_step)
+
+        self.network = ElmanNetwork()
+        self.active = False
+        self.trial_id = -1
+        self.trial_step = 0
+        self.use_memory = True
+        self.rng = np.random.default_rng(config.RANDOM_SEED)
+        self.idle_steps = 0
+
+    # ------------------------------------------------------------------ messages
+    def handle_messages(self):
+        """Process every queued supervisor command (trial start or stop)."""
+        while self.receiver.getQueueLength() > 0:
+            message = self.receiver.getString().split()
+            self.receiver.nextPacket()
+            if not message:
+                continue
+            if message[0] == "T":
+                self.start_trial(message[1:])
+            elif message[0] == "X":
+                self.stop()
+
+    def start_trial(self, fields):
+        """Load a genotype and reset the controller to its initial state."""
+        self.trial_id = int(fields[0])
+        self.rng = np.random.default_rng(int(fields[1]))
+        self.use_memory = fields[2] == "0"
+        self.network.set_genome(np.array(fields[3:], dtype=float))
+        self.network.reset()
+        self.trial_step = 0
+        self.active = True
+
+    def stop(self):
+        self.active = False
         self.left_motor.setVelocity(0.0)
         self.right_motor.setVelocity(0.0)
-        self.velocity_left = 0
-        self.velocity_right = 0
-    
-        # Enable Proximity Sensors
-        self.proximity_sensors = []
-        for i in range(8):
-            sensor_name = 'ps' + str(i)
-            self.proximity_sensors.append(self.robot.getDevice(sensor_name))
-            self.proximity_sensors[i].enable(self.time_step)
-       
-        # Enable Ground Sensors
-        self.left_ir = self.robot.getDevice('gs0')
-        self.left_ir.enable(self.time_step)
-        self.center_ir = self.robot.getDevice('gs1')
-        self.center_ir.enable(self.time_step)
-        self.right_ir = self.robot.getDevice('gs2')
-        self.right_ir.enable(self.time_step)
-        
-        # Enable Emitter and Receiver (to communicate with the Supervisor)
-        self.emitter = self.robot.getDevice("emitter") 
-        self.receiver = self.robot.getDevice("receiver") 
-        self.receiver.enable(self.time_step)
-        self.receivedData = "" 
-        self.receivedDataPrevious = "" 
-        self.flagMessage = False
-        
-        # Fitness value (initialization fitness parameters once)
-        self.fitness_values = []
-        self.fitness = 0
 
-    def check_for_new_genes(self):
-        if(self.flagMessage == True):
-                # Split the list based on the number of layers of your network
-                part = []
-                for n in range(1,len(self.number_neuros_per_layer)):
-                    if(n == 1):
-                        part.append((self.number_neuros_per_layer[n-1]+1)*(self.number_neuros_per_layer[n]))
-                    else:   
-                        part.append(self.number_neuros_per_layer[n-1]*self.number_neuros_per_layer[n])
-                
-                # Set the weights of the network
-                data = []
-                weightsPart = []
-                sum = 0
-                for n in range(1,len(self.number_neuros_per_layer)):
-                    if(n == 1):
-                        weightsPart.append(self.receivedData[n-1:part[n-1]])
-                    elif(n == (len(self.number_neuros_per_layer)-1)):
-                        weightsPart.append(self.receivedData[sum:])
-                    else:
-                        weightsPart.append(self.receivedData[sum:sum+part[n-1]])
-                    sum += part[n-1]
-                for n in range(1,len(self.number_neuros_per_layer)):  
-                    if(n == 1):
-                        weightsPart[n-1] = weightsPart[n-1].reshape([self.number_neuros_per_layer[n-1]+1,self.number_neuros_per_layer[n]])    
-                    else:
-                        weightsPart[n-1] = weightsPart[n-1].reshape([self.number_neuros_per_layer[n-1],self.number_neuros_per_layer[n]])    
-                    data.append(weightsPart[n-1])                
-                self.network.weights = data
-                
-                #Reset fitness list
-                self.fitness_values = []
-        
-    def clip_value(self,value,min_max):
-        if (value > min_max):
-            return min_max;
-        elif (value < -min_max):
-            return -min_max;
-        return value;
+    # ------------------------------------------------------------------ control
+    def control_step(self):
+        """One sense -> network update -> actuate cycle."""
+        raw_ground = [sensor.getValue() for sensor in self.ground_sensors]
+        raw_prox = [sensor.getValue() for sensor in self.proximity_sensors]
+        ground, prox = apply_sensor_noise(raw_ground, raw_prox, self.rng)
 
-    def sense_compute_and_actuate(self):
-        # MLP: 
-        #   Input == sensory data
-        #   Output == motors commands
-        output = self.network.propagate_forward(self.inputs)
-        self.velocity_left = output[0]
-        self.velocity_right = output[1]
-        
-        # Multiply the motor values by 3 to increase the velocities
-        self.left_motor.setVelocity(self.velocity_left*3)
-        self.right_motor.setVelocity(self.velocity_right*3)
+        start = time.perf_counter()
+        output = self.network.step(encode_inputs(ground, prox), use_memory=self.use_memory)
+        v_l, v_r = clamp_wheel_speeds(output[0] * config.MAX_WHEEL_SPEED,
+                                      output[1] * config.MAX_WHEEL_SPEED)
+        compute_us = (time.perf_counter() - start) * 1e6
 
-    def calculate_fitness(self):
-        
-        ###########
-        ### DEFINE the fitness function to increase the speed of the robot and 
-        ### to encourage the robot to move forward
-        forwardFitness = ?
-                      
-        ###########
-        ### DEFINE the fitness function equation to avoid collision
-        avoidCollisionFitness = ?
-        
-        ###########
-        ### DEFINE the fitness function equation to avoid spining behaviour
-        spinningFitness = ?
-        
-        ###########
-        ### DEFINE the fitness function equation of this iteration which should be a combination of the previous functions         
-        combinedFitness = ?
-        
-        self.fitness_values.append(combinedFitness)
-        self.fitness = np.mean(self.fitness_values) 
+        self.left_motor.setVelocity(v_l)
+        self.right_motor.setVelocity(v_r)
+        self.send_telemetry(ground, prox, v_l, v_r, compute_us)
+        self.trial_step += 1
 
-    def handle_emitter(self):
-        # Send the self.fitness value to the supervisor
-        data = str(self.number_weights)
-        data = "weights: " + data
-        string_message = str(data)
-        string_message = string_message.encode("utf-8")
-        #print("Robot send:", string_message)
-        self.emitter.send(string_message)
+    def send_telemetry(self, ground, prox, v_l, v_r, compute_us):
+        time_ms = int(round(self.robot.getTime() * 1000))
+        values = list(ground) + list(prox) + [v_l, v_r, compute_us] + list(self.network.hidden)
+        text = " ".join(f"{value:.6g}" for value in values)
+        self.emitter.send(f"S {self.trial_id} {self.trial_step} {time_ms} {text}")
 
-        # Send the self.fitness value to the supervisor
-        data = str(self.fitness)
-        data = "fitness: " + data
-        string_message = str(data)
-        string_message = string_message.encode("utf-8")
-        #print("Robot send fitness:", string_message)
-        self.emitter.send(string_message)
-            
-    def handle_receiver(self):
-        if self.receiver.getQueueLength() > 0:
-            while(self.receiver.getQueueLength() > 0):
-                # Adjust the Data to our model
-                #Webots 2022:
-                #self.receivedData = self.receiver.getData().decode("utf-8")
-                #Webots 2023:
-                self.receivedData = self.receiver.getString()
-                self.receivedData = self.receivedData[1:-1]
-                self.receivedData = self.receivedData.split()
-                x = np.array(self.receivedData)
-                self.receivedData = x.astype(float)
-                #print("Controller handle receiver data:", self.receivedData)
-                self.receiver.nextPacket()
-                
-            # Is it a new Genotype?
-            if(np.array_equal(self.receivedDataPrevious,self.receivedData) == False):
-                self.flagMessage = True
-                
-            else:
-                self.flagMessage = False
-                
-            self.receivedDataPrevious = self.receivedData 
-        else:
-            #print("Controller receiver q is empty")
-            self.flagMessage = False
-
-    def run_robot(self):        
-        # Main Loop
+    def run(self):
         while self.robot.step(self.time_step) != -1:
-            # This is used to store the current input data from the sensors
-            self.inputs = []
-            
-            # Emitter and Receiver
-            # Check if there are messages to be sent or read to/from our Supervisor
-            self.handle_emitter()
-            self.handle_receiver()
-            
-            # Read Ground Sensors
-            left = self.left_ir.getValue()
-            center = self.center_ir.getValue()
-            right = self.right_ir.getValue()
-            #print("Ground Sensors \n    left {} center {} right {}".format(left,center,right))
-                        
-            ### Please adjust the ground sensors values to facilitate learning 
-            min_gs = 0
-            max_gs = 1023
-            
-            if(left > max_gs): left = max_gs
-            if(center > max_gs): center = max_gs
-            if(right > max_gs): right = max_gs
-            if(left < min_gs): left = min_gs
-            if(center < min_gs): center = min_gs
-            if(right < min_gs): right = min_gs
-            
-            # Normalize the values between 0 and 1 and save data
-            self.inputs.append((left-min_gs)/(max_gs-min_gs))
-            self.inputs.append((center-min_gs)/(max_gs-min_gs))
-            self.inputs.append((right-min_gs)/(max_gs-min_gs))
-            #print("Ground Sensors \n    left {} center {} right {}".format(self.inputs[0],self.inputs[1],self.inputs[2]))
-            
-            # Read Distance Sensors
-            for i in range(8):
-                ### Select the distance sensors that you will use
-                if(i==0 or i==1 or i==2 or i==3 or i==4 or i==5 or i==6 or i==7):        
-                    temp = self.proximity_sensors[i].getValue()
-                    
-                    ### Please adjust the distance sensors values to facilitate learning 
-                    min_ds = 0
-                    max_ds = 4095
-                    
-                    if(temp > max_ds): temp = max_ds
-                    if(temp < min_ds): temp = min_ds
-                    
-                    # Normalize the values between 0 and 1 and save data
-                    self.inputs.append((temp-min_ds)/(max_ds-min_ds))
-                    #print("Distance Sensors - Index: {}  Value: {}".format(i,self.proximity_sensors[i].getValue()))
-    
-            # GA Iteration       
-            # Verify if there is a new genotype to be used that was sent from Supervisor  
-            self.check_for_new_genes()
-            # The robot's actuation (motor values) based on the output of the MLP 
-            self.sense_compute_and_actuate()
-            # Calculate the fitnes value of the current iteration
-            self.calculate_fitness()
-            
-            # End of the iteration 
-            
+            self.handle_messages()
+            if self.active:
+                self.control_step()
+            else:
+                if self.idle_steps % HELLO_PERIOD_STEPS == 0:
+                    self.emitter.send(f"H {self.network.genome_length} {self.network.n_hidden}")
+                self.idle_steps += 1
+
+
 if __name__ == "__main__":
-    # Call Robot function to initialize the robot
-    my_robot = Robot()
-    # Initialize the parameters of the controller by sending my_robot
-    controller = Controller(my_robot)
-    # Run the controller
-    controller.run_robot()
-    
+    EvolvedController(Robot()).run()

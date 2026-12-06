@@ -6,8 +6,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# Generated evaluation CSV logs (keep results/ folder via .gitkeep)
-results/*.csv
+# Evaluation CSV logs in results/ are committed (they are the group's evaluation data),
+# so results/ is not ignored.
 
 # Local Webots viewport/UI cache
 worlds/.*.wbproj

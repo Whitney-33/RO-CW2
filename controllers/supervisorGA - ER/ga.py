@@ -1,90 +1,89 @@
-import numpy,random
+"""Genetic operators for the ER controller (Task 2.B).
 
-def population_reproduce(genotypes,elite):
-    ###########
-    ### DEFINE  crossover rate (integer number between 0 and 100):
-    cp = ?
-    
-    genotypes_not_ranked = genotypes
-    # Rank: lowest to highest fitness
-    genotypes = rankPopulation(genotypes)
-    # Initiate loop to create new population
-    population_size = len(genotypes)
-    new_population = []
-    # Backwards: from highest to lowest fitness
-    for individual in range(population_size,0,-1):
-        # Clone the elite individuals
-        if(population_size-individual < elite):
-            new_population.append(genotypes[individual-1][0])
-        elif(random.randint(1,100) > cp):
-            new_population.append(genotypes[individual-1][0])
-        else:  
-            # Generate the rest of the population by using the genetic operations 
-            parent1 = selectParent(genotypes_not_ranked)
-            parent2 = selectParent(genotypes_not_ranked)
-            # Apply crossover
-            child = crossover(parent1,parent2)
-            # Apply mutation
-            offspring = mutation(child)
-            new_population.append(numpy.array(offspring))
-                  
+Generational real-valued genetic algorithm with elitism:
+    * parent selection   : tournament of TOURNAMENT_SIZE individuals drawn with
+                           replacement from the whole population
+    * crossover          : one-point crossover, applied with CROSSOVER_RATE %
+    * mutation           : each gene mutated with MUTATION_RATE % probability by
+                           adding N(0, MUTATION_STD), then clipped to [GENE_MIN, GENE_MAX]
+    * survivor selection : the `elite` best individuals are copied unchanged, the
+                           rest of the next generation is replaced by offspring
+
+A population is a list of (genotype, fitness) tuples, as in the Lab 4 code.
+Randomness comes from the `random` and `numpy.random` modules, which the
+supervisor seeds once at the start of evolution.
+
+Credits: adapted from the F20/21RO Lab 4 ga.py (tournament selection, centre
+crossover and uniform mutation).  Drafted with the help of a generative AI
+coding assistant; reviewed and tested by the group.
+"""
+
+import random
+
+import numpy
+
+CROSSOVER_RATE = 50      # % of offspring produced by crossover (the rest copy parent 1)
+MUTATION_RATE = 5        # % chance that each gene of an offspring is mutated
+MUTATION_STD = 0.2       # standard deviation of the Gaussian mutation step
+TOURNAMENT_SIZE = 3      # individuals drawn per tournament
+GENE_MIN, GENE_MAX = -1.0, 1.0
+
+
+def create_random_population(population_size, genome_length):
+    """Initial population: genes drawn uniformly from [GENE_MIN, GENE_MAX]."""
+    return [numpy.random.uniform(GENE_MIN, GENE_MAX, genome_length) for _ in range(population_size)]
+
+
+def population_reproduce(genotypes, elite):
+    """Create the next generation from a list of (genotype, fitness) tuples."""
+    ranked = rankPopulation(list(genotypes))[::-1]          # highest fitness first
+    new_population = [numpy.array(ranked[i][0], dtype=float) for i in range(min(elite, len(ranked)))]
+    while len(new_population) < len(genotypes):
+        parent1 = selectParent(genotypes)
+        parent2 = selectParent(genotypes)
+        if random.randint(1, 100) <= CROSSOVER_RATE:
+            child = crossover(parent1, parent2)
+        else:
+            child = list(parent1[0])
+        new_population.append(numpy.array(mutation(child), dtype=float))
     return new_population
 
-def rankPopulation(genotypes):
-    # Rank the populations using the fitness values (Lowest to Highest)
-    genotypes.sort(key=lambda item: item[1])  
-    return genotypes
-    
-def getBestGenotype(genotypes):
-    return rankPopulation(genotypes)[-1]
-    
-def getAverageGenotype(genotypes):
-    sum = 0.0;
-    for g in range(len(genotypes)):
-        sum = sum + genotypes[g][1];
-    return sum / len(genotypes);
-    
-def selectParent(genotypes):
-    # Tournament Selection  
-    # Select a few individuals of the population randomly
-    group = []
-    number_individuals = 5
-    # Sample with replacement from the entire population.
-    for selected in range(number_individuals):
-        group.append(random.choice(genotypes))
-    # Then, select the best individual of this group
-    group_ranked = rankPopulation(group)     
-    return group_ranked[-1]
-    
-def crossover(parent1,parent2):
-    child = []
-    # Center
-    crossover_point = int(len(parent1[0])/2)
-    for gene in range(len(parent1[0])):
-        # The new offspring will have its first half of its genes taken from one parent
-        if(gene < crossover_point):
-            child.append(parent1[0][gene])
-        else:
-            child.append(parent2[0][gene])       
 
-    return child      
-    
-def mutation(child):
-    # Changes a single gene randomly
+def rankPopulation(genotypes):
+    """Sort (in place) from lowest to highest fitness and return the list."""
+    genotypes.sort(key=lambda item: item[1])
+    return genotypes
+
+
+def getBestGenotype(genotypes):
+    return max(genotypes, key=lambda item: item[1])
+
+
+def getAverageGenotype(genotypes):
+    """Mean fitness of the population."""
+    return sum(item[1] for item in genotypes) / len(genotypes)
+
+
+def selectParent(genotypes):
+    """Tournament selection: best of TOURNAMENT_SIZE random draws (with replacement)."""
+    group = [random.choice(genotypes) for _ in range(TOURNAMENT_SIZE)]
+    return rankPopulation(group)[-1]
+
+
+def crossover(parent1, parent2):
+    """One-point crossover: genes before a random cut from parent 1, the rest from parent 2."""
+    genes1, genes2 = parent1[0], parent2[0]
+    cut = random.randint(1, len(genes1) - 1)
+    return list(genes1[:cut]) + list(genes2[cut:])
+
+
+def mutation(child, mutation_rate=None):
+    """Gaussian creep mutation applied gene by gene, clipped to the gene range."""
+    rate = MUTATION_RATE if mutation_rate is None else mutation_rate
     after_mutation = []
-    ###########
-    ### DEFINE  mutation percentage (integer number between 0 and 100):
-    mp = ?
-    
-    for gene in range(len(child)):
-        if(random.randint(1,100) <= mp):
-            # The random value to be added to the gene
-            random_value = numpy.random.uniform(-1.0, 1.0, 1)
-            temp = child[gene] + random_value[0]
-            # Clip
-            if(temp < -1): temp = -1
-            elif(temp > 1): temp = 1
-            after_mutation.append(temp)
-        else:
-            after_mutation.append(child[gene])         
+    for gene in child:
+        if random.randint(1, 100) <= rate:
+            gene = gene + numpy.random.normal(0.0, MUTATION_STD)
+            gene = min(GENE_MAX, max(GENE_MIN, gene))
+        after_mutation.append(float(gene))
     return after_mutation

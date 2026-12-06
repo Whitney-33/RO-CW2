@@ -40,6 +40,14 @@
 2. **接入评测接口**：在评估最优个体时调用 `config.py` 和 `eval_logger.py` 输出标准 CSV（Supervisor 可直接将真实坐标 `(pos[0], pos[2])` 传给 `log_step(..., x=pos[0], y=pos[2])`）。
 3. **撰写 500-word AI Reflection**。
 
+> 进度：第 1、2 项已完成（Elman 递归网络 + GA）。
+> * 冠军权重：`controllers/supervisorGA - ER/Best.npy`。
+> * 训练记录：`results/er/`。
+> * 标准评测 CSV：Clean / Noisy 下的 `results/er_*.csv` 与 `results/er/*_eval_summary_*.csv`。
+> * 图表：`results/er/figures/`。
+>
+> `.gitignore` 已不再忽略 `results/*.csv`，BBR / NR 的评测 CSV 放进 `results/` 后也会一起上传。运行方式、参数与输出文件见 [`controllers/supervisorGA - ER/README.md`](controllers/supervisorGA%20-%20ER/README.md)。
+
 ### 成员 3（NR / SNN 控制器 + 最终提交代码打包与总 README）
 1. **开发 NR (SNN) 控制器**：在 `controllers/` 下新建 `nr_controller/`，接入 `config.py` 与 `eval_logger.py`。
 2. **利用日志做开环回放（Task 3.D）**：`eval_logger.py` 生成的 CSV 已完整记录每一步的 `gs0~gs2` 与 `ps0~ps7`，可直接用于开环回放实验。
