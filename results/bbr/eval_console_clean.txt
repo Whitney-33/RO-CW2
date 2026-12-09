@@ -1,0 +1,77 @@
+﻿WARNING: Could not listen to extern controllers and robot windows on port 1234. Port 1234 is already in use. Using port 1235 instead. This could be caused by another running instance of Webots. You should use the '--port' option to start several instances of Webots.
+INFO: bbr_controller: Starting controller: <python> -u bbr_controller.py eval 10
+>>> BBR evaluation (clean): 10 trials per maze
+maze_A trial 1
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 2
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 3
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 4
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 5
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 6
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 7
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 8
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 9
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_A trial 10
+  step    0: L0_follow_left
+  -> success in 472 steps, 0 contact events
+maze_B trial 1
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 475 steps, 0 contact events
+maze_B trial 2
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 486 steps, 0 contact events
+maze_B trial 3
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 484 steps, 0 contact events
+maze_B trial 4
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 480 steps, 0 contact events
+maze_B trial 5
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 480 steps, 0 contact events
+maze_B trial 6
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 492 steps, 0 contact events
+maze_B trial 7
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 485 steps, 0 contact events
+maze_B trial 8
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 475 steps, 0 contact events
+maze_B trial 9
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+  -> success in 478 steps, 0 contact events
+maze_B trial 10
+  step    0: L0_follow_left
+  step   51: L1_follow_right
+INFO: bbr_controller: Terminating.
+  -> success in 480 steps, 0 contact events
+  maze_A: success 10/10, wrong turn 0/10
+  maze_B: success 10/10, wrong turn 0/10
+>>> Summary written to results\bbr\bbr_eval_summary_clean.csv
