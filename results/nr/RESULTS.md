@@ -4,6 +4,11 @@ The archived files contain one Webots run per condition and maze. Cue spikes are
 
 ## Baseline navigation and parameter trials
 
+### Pre-experiment predictions
+
+- **Shorter memory time constant (12 s to 3 s).** I expected the memory trace to decay faster after the robot left the black marker. In Maze B, the cue could become too weak by the time the robot reached the junction, increasing the chance of an incorrect left turn.
+- **Higher firing threshold (0.72 to 0.95).** I expected the cue neuron to fire fewer spikes while crossing the black marker. This would weaken the memory trace at the junction, although the robot could still turn right if enough of the cue remained.
+
 | Condition | Maze | Cue spikes | Junction step | Memory at junction | Turn | Outcome | Duration (s) | Source trace |
 | --- | --- | ---: | ---: | ---: | --- | --- | ---: | --- |
 | Baseline | A | 0 | 301 | 0.000 | Left | Success | 17.440 | [A baseline](../nr_navigation_A_baseline.csv) |
