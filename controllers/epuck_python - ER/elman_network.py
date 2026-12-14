@@ -21,7 +21,7 @@ decoded, so that recurrent weights larger than 1 can be represented.
 Credits: extends the feed-forward MLP genotype idea of the F20/21RO Lab 4 code
 (mlp.py by N. P. Rougier, BSD licence) with a recurrent context layer.
 Drafted with the help of a generative AI coding assistant; reviewed and tested
-by the group (see controllers/supervisorGA - ER/README.md).
+by the group.
 """
 
 import numpy as np
